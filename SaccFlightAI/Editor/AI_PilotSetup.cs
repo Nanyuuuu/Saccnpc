@@ -1,0 +1,436 @@
+// ============================================================================
+//  AI_PilotSetup.cs                                  SaccFlightAI  v0.1.0
+// ----------------------------------------------------------------------------
+//  AI_AltitudeHold 的配套编辑器工具。
+//
+//  菜单：SaccFlightAI → Setup Altitude Hold On Selected Vehicle
+//    · 确保 UdonSharp 程序资产存在（手写 .cs 不会自动生成，这步不能省）
+//    · 把 AI_AltitudeHold 挂到 SaccEntity 上
+//    · 接线 SAVControl / EntityControl
+//    · 找到载具上的 DFUNC_Cruise 并接到 CruiseControl（速度保持靠它）
+//    · 重建 ExtensionUdonBehaviours 数组（顺手清空槽，幂等）
+//    · 停用旧的 AI_Pilot，移除旧的 AI_AutoCruise
+//
+//  为什么必须是编辑器脚本：MCP / 运行时都无法设置组件间引用，
+//  也无法往数组里塞元素。凡是接线，都得走这条menu。
+// ============================================================================
+
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UdonSharp;
+using UdonSharpEditor;
+using SaccFlightAndVehicles;
+using SaccFlightAI;
+
+namespace SaccFlightAI.EditorTools
+{
+    /// <summary>
+    /// 一键把 AI_Pilot 装到载具上，并生成一整套调试可视化构件。
+    ///
+    /// 为什么需要编辑器脚本：SAVControl 是组件引用、ExtensionUdonBehaviours 是数组，
+    /// 这两样都没法通过 MCP 工具可靠地接线，必须走编辑器 API。
+    ///
+    /// 用法：选中载具（或它的任意子物体）→ 菜单 SaccFlightAI → Setup AI Pilot On Selected Vehicle
+    ///      不选中任何东西时，会自动找场景里第一个 SaccEntity。
+    ///
+    /// 首次使用需要跑两次：第一次创建 UdonSharp 程序资产，第二次才绑得上组件
+    /// （UdonSharp 的类型查找表是静态缓存，要等一次域重载才会收录新资产）。
+    /// </summary>
+    public static class AI_PilotSetup
+    {
+        private const string MatFolder = "Assets/SaccFlightAI/Materials";
+        private const string ProgramAssetFolder = "Assets/SaccFlightAI/Udon";
+        private const string ProgramAssetPath = ProgramAssetFolder + "/AI_Pilot.asset";
+
+        [MenuItem("SaccFlightAI/Setup AI Pilot On Selected Vehicle")]
+        public static void SetupOnSelected()
+        {
+            // ---------- 0. UdonSharp 程序资产 ----------
+            if (!EnsureProgramAsset(typeof(AI_Pilot), "AI_Pilot"))
+            {
+                return;
+            }
+
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。请先往场景里摆一架载具。");
+                return;
+            }
+
+            SaccAirVehicle sav = entity.GetComponentInChildren<SaccAirVehicle>(true);
+            if (sav == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 目标 " + entity.name + " 上找不到 SaccAirVehicle，它可能不是飞机而是车/船。");
+                return;
+            }
+
+            Debug.Log("[AI_PilotSetup] 目标载具: " + entity.name + "（来源: " + how + "）");
+
+            // ---------- 1. AI_Pilot 组件 ----------
+            AI_Pilot ai = entity.GetComponent<AI_Pilot>();
+
+            // 程序资产是后补的情况下，早先添加的组件 backing 是空的，必须删掉重建，
+            // 否则 UdonSharp 会一直报 "Empty UdonBehaviour found"。
+            if (ai != null && !IsBound(ai))
+            {
+                Debug.Log("[AI_PilotSetup] 检测到未绑定的 AI_Pilot（backing 为空），删除重建");
+                Object.DestroyImmediate(ai);
+                ai = null;
+            }
+
+            if (ai == null)
+            {
+                ai = entity.gameObject.AddComponent<AI_Pilot>();
+                Undo.RegisterCreatedObjectUndo(ai, "Add AI_Pilot");
+                Debug.Log("[AI_PilotSetup] 已添加 AI_Pilot 组件到 " + entity.name);
+            }
+
+            // ---------- 2. 接线 SAVControl ----------
+            ai.SAVControl = sav;
+            ai.AutoStart = true;
+            ai.YieldToPilot = true;
+            ai.LogStatus = true;
+            ai.TargetAltitude = 100f;   // 首飞用个近一点的目标，方便观察
+
+            // ---------- 3. 调试可视化构件 ----------
+            ai.Dbg_AltitudeMarker = MakeCube("DBG_AltitudeMarker", new Color(0.2f, 0.6f, 1f),
+                                             new Vector3(30f, 0.2f, 30f));
+            ai.Dbg_ClimbCmdBar = MakeCube("DBG_ClimbCmdBar", new Color(0.2f, 1f, 0.4f),
+                                          new Vector3(0.6f, 1f, 0.6f));
+            ai.Dbg_ClimbActBar = MakeCube("DBG_ClimbActBar", new Color(1f, 0.85f, 0.2f),
+                                          new Vector3(0.6f, 1f, 0.6f));
+            ai.Dbg_BankCmdWing = MakeCube("DBG_BankCmdWing", new Color(0.2f, 1f, 0.4f),
+                                          new Vector3(6f, 0.05f, 0.4f));
+            ai.Dbg_BankActWing = MakeCube("DBG_BankActWing", new Color(1f, 0.85f, 0.2f),
+                                          new Vector3(6f, 0.05f, 0.4f));
+            ai.Dbg_HeadingArrow = MakeCube("DBG_HeadingArrow", new Color(1f, 0.3f, 0.3f),
+                                           new Vector3(0.4f, 0.4f, 20f));
+            ai.Dbg_WaypointBeam = MakeCube("DBG_WaypointBeam", new Color(1f, 0f, 1f),
+                                           new Vector3(0.4f, 0.4f, 1f));
+
+            // ---------- 4. 注册为 SaccEntity 扩展（否则收不到 SFEXT 事件）----------
+            if (!IsRegistered(entity, ai))
+            {
+                List<UdonSharpBehaviour> list = new List<UdonSharpBehaviour>();
+                if (entity.ExtensionUdonBehaviours != null)
+                {
+                    list.AddRange(entity.ExtensionUdonBehaviours);
+                }
+                list.Add(ai);
+                entity.ExtensionUdonBehaviours = list.ToArray();
+                EditorUtility.SetDirty(entity);
+                Debug.Log("[AI_PilotSetup] 已注册到 Extension Udon Behaviours，当前共 "
+                          + list.Count + " 项");
+            }
+            else
+            {
+                Debug.Log("[AI_PilotSetup] AI_Pilot 已在 Extension Udon Behaviours 中，跳过");
+            }
+
+            // ---------- 5. 保存改动 ----------
+            EditorUtility.SetDirty(ai);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            Debug.Log("[AI_PilotSetup] 完成。直接 Play 即可观察；调试构件是场景根目录下的 DBG_* 物体。");
+        }
+
+        /// <summary>
+        /// 装配「高度保持驾驶仪」：装 AI_AltitudeHold，清掉旧版发射器，
+        /// 并停用自研的 AI_Pilot（避免多套控制律抢 JoystickOverride）。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Setup Altitude Hold On Selected Vehicle")]
+        public static void SetupAltitudeHold()
+        {
+            if (!EnsureProgramAsset(typeof(AI_AltitudeHold), "AI_AltitudeHold"))
+            {
+                return;
+            }
+
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。");
+                return;
+            }
+
+            SaccAirVehicle sav = entity.GetComponentInChildren<SaccAirVehicle>(true);
+            if (sav == null)
+            {
+                Debug.LogError("[AI_PilotSetup] " + entity.name + " 上找不到 SaccAirVehicle。");
+                return;
+            }
+
+            // 停用九轮那套全姿态控制器
+            AI_Pilot oldPilot = entity.GetComponent<AI_Pilot>();
+            if (oldPilot != null)
+            {
+                oldPilot.StopAI();
+                oldPilot.AutoStart = false;
+                oldPilot.enabled = false;
+                EditorUtility.SetDirty(oldPilot);
+                Debug.Log("[AI_PilotSetup] 已停用 AI_Pilot");
+            }
+
+            // 移除旧版发射器，避免它和高度保持抢 JoystickOverride / 油门
+            AI_AutoCruise oldLauncher = entity.GetComponent<AI_AutoCruise>();
+            if (oldLauncher != null)
+            {
+                Object.DestroyImmediate(oldLauncher);
+                Debug.Log("[AI_PilotSetup] 已移除旧版 AI_AutoCruise（发射器）");
+            }
+
+            AI_AltitudeHold pilot = entity.GetComponent<AI_AltitudeHold>();
+            if (pilot == null)
+            {
+                pilot = entity.gameObject.AddComponent<AI_AltitudeHold>();
+                Undo.RegisterCreatedObjectUndo(pilot, "Add AI_AltitudeHold");
+            }
+
+            pilot.SAVControl = sav;
+            pilot.EntityControl = entity;
+            pilot.AutoStart = true;
+
+            // 速度保持：把载具上 Sacc 自带的 DFUNC_Cruise 接进来，油门通道整个交给它。
+            // 它住在 SaccEntity 的 Dial_Functions_L/R 数组里，所以 EntityControl 和
+            // SFEXT_L_EntityStart 都收得到（SaccEntity L389-396 / L1217-1222）。
+            DFUNC_Cruise cruise = entity.GetComponentInChildren<DFUNC_Cruise>(true);
+            pilot.CruiseControl = cruise;
+            if (cruise == null)
+            {
+                Debug.LogWarning("[AI_PilotSetup] 载具上没有 DFUNC_Cruise —— "
+                    + "速度保持将退回固定油门 CruiseThrottle，TargetSpeed 不生效。");
+            }
+            else
+            {
+                EditorUtility.SetDirty(cruise);
+                Debug.Log("[AI_PilotSetup] 已接上 DFUNC_Cruise（速度保持）。");
+            }
+
+            // 重建扩展数组：顺手清掉被删掉的 AI_AutoCruise 留下的空槽。
+            // Unity 删除组件后数组里会留 null 引用，不清的话扩展事件循环会踩空。
+            List<UdonSharpBehaviour> list = new List<UdonSharpBehaviour>();
+            bool alreadyThere = false;
+            int purged = 0;
+            if (entity.ExtensionUdonBehaviours != null)
+            {
+                for (int i = 0; i < entity.ExtensionUdonBehaviours.Length; i++)
+                {
+                    UdonSharpBehaviour b = entity.ExtensionUdonBehaviours[i];
+                    if (b == null) { purged++; continue; }
+                    if (b == pilot) { alreadyThere = true; }
+                    list.Add(b);
+                }
+            }
+            if (!alreadyThere) { list.Add(pilot); }
+
+            entity.ExtensionUdonBehaviours = list.ToArray();
+            EditorUtility.SetDirty(entity);
+            Debug.Log("[AI_PilotSetup] 扩展列表重建完成，共 " + list.Count
+                + " 项（含 AI_AltitudeHold，清除空槽 " + purged + " 个）");
+
+            EditorUtility.SetDirty(pilot);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            Debug.Log("[AI_PilotSetup] 高度保持装配完成：载具 " + entity.name + "（" + how
+                + "），目标高度 " + pilot.TargetAltitude + " 米。Play 即生效。");
+        }
+
+        [MenuItem("SaccFlightAI/Remove AI Pilot Debug Objects")]
+        public static void RemoveDebugObjects()
+        {
+            int removed = 0;
+            foreach (string name in new[]
+            {
+                "DBG_AltitudeMarker", "DBG_ClimbCmdBar", "DBG_ClimbActBar",
+                "DBG_BankCmdWing", "DBG_BankActWing", "DBG_HeadingArrow", "DBG_WaypointBeam"
+            })
+            {
+                GameObject go = FindRootObject(name);
+                while (go != null)
+                {
+                    Undo.DestroyObjectImmediate(go);
+                    removed++;
+                    go = FindRootObject(name);
+                }
+            }
+            Debug.Log("[AI_PilotSetup] 已删除 " + removed + " 个调试构件");
+        }
+
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// 确保 AI_Pilot 有配套的 UdonSharp 程序资产。
+        ///
+        /// 手写的 .cs **不会**自动获得程序资产（只有走 Assets/Create/U# Script 才会成对生成）。
+        /// 缺了它 UdonSharp 无法把组件编译成 Udon 行为，会报
+        /// "Unable to find valid U# program asset associated with script"。
+        ///
+        /// 返回 false 表示「资产刚建好、但还没被 UdonSharp 的静态查找表收录」，
+        /// 需要一次域重载之后再执行本菜单项。
+        /// </summary>
+        private static bool EnsureProgramAsset(System.Type behaviourType, string assetName)
+        {
+            string path = ProgramAssetFolder + "/" + assetName + ".asset";
+            UdonSharpProgramAsset existing = AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(path);
+
+            if (existing == null || existing.sourceCsScript == null)
+            {
+                MonoScript script = FindScript(behaviourType, assetName);
+                if (script == null)
+                {
+                    Debug.LogError("[AI_PilotSetup] 找不到 " + assetName + ".cs 的 MonoScript，无法创建程序资产。");
+                    return false;
+                }
+
+                if (!AssetDatabase.IsValidFolder(ProgramAssetFolder))
+                {
+                    AssetDatabase.CreateFolder("Assets/SaccFlightAI", "Udon");
+                }
+
+                UdonSharpProgramAsset created = ScriptableObject.CreateInstance<UdonSharpProgramAsset>();
+                created.sourceCsScript = script;
+                AssetDatabase.CreateAsset(created, path);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[AI_PilotSetup] 已创建 UdonSharp 程序资产: " + path);
+            }
+
+            // UdonSharp 的类型查找表是静态缓存，新建的资产要等一次域重载才会被收录
+            if (UdonSharpEditorUtility.GetUdonSharpProgramAsset(behaviourType) == null)
+            {
+                Debug.LogWarning("[AI_PilotSetup] UdonSharp 尚未收录 " + assetName + " 的程序资产。"
+                    + "请等 Unity 完成一次脚本重载，然后**再执行一次本菜单项**。");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static MonoScript FindScript(System.Type behaviourType, string assetName)
+        {
+            string[] guids = AssetDatabase.FindAssets(assetName + " t:MonoScript");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                MonoScript ms = AssetDatabase.LoadAssetAtPath<MonoScript>(AssetDatabase.GUIDToAssetPath(guids[i]));
+                if (ms != null && ms.GetClass() == behaviourType)
+                {
+                    return ms;
+                }
+            }
+            return null;
+        }
+
+        private static SaccEntity ResolveEntity(out string how)
+        {
+            how = "场景查找";
+            GameObject sel = Selection.activeGameObject;
+            if (sel != null)
+            {
+                SaccEntity bySelf = sel.GetComponent<SaccEntity>();
+                if (bySelf != null) { how = "选中物体自身"; return bySelf; }
+
+                SaccEntity byParent = sel.GetComponentInParent<SaccEntity>();
+                if (byParent != null) { how = "选中物体的父级"; return byParent; }
+
+                SaccEntity byChild = sel.GetComponentInChildren<SaccEntity>();
+                if (byChild != null) { how = "选中物体的子级"; return byChild; }
+            }
+
+            return Object.FindObjectOfType<SaccEntity>();
+        }
+
+        /// <summary>组件背后的 UdonBehaviour 是否已经绑定了程序资产。</summary>
+        private static bool IsBound(AI_Pilot ai)
+        {
+            var backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(ai);
+            return backing != null && backing.programSource != null;
+        }
+
+        private static bool IsRegistered(SaccEntity entity, UdonSharpBehaviour behaviour)
+        {
+            if (entity.ExtensionUdonBehaviours == null) { return false; }
+            for (int i = 0; i < entity.ExtensionUdonBehaviours.Length; i++)
+            {
+                if (entity.ExtensionUdonBehaviours[i] == behaviour) { return true; }
+            }
+            return false;
+        }
+
+        private static Transform MakeCube(string name, Color color, Vector3 scale)
+        {
+            // 幂等：同名的已存在就复用。本菜单项可能被执行多次（例如首次需
+            // 先创建 UdonSharp 程序资产、重载后再跑一次），无脑 CreatePrimitive
+            // 会不断堆积垃圾物体。
+            GameObject existing = FindRootObject(name);
+            if (existing != null)
+            {
+                existing.transform.localScale = scale;
+                Renderer existingRenderer = existing.GetComponent<Renderer>();
+                if (existingRenderer != null) { existingRenderer.sharedMaterial = GetMaterial(color); }
+                return existing.transform;
+            }
+
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+
+            // 调试构件不参与任何物理，否则会干扰载具的射线检测
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) { Object.DestroyImmediate(col); }
+
+            go.transform.localScale = scale;
+
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                rend.sharedMaterial = GetMaterial(color);
+            }
+
+            Undo.RegisterCreatedObjectUndo(go, "Create Debug Visual");
+            return go.transform;
+        }
+
+        /// <summary>按名字找场景根物体，包含未激活的（GameObject.Find 找不到隐藏物体）。</summary>
+        private static GameObject FindRootObject(string name)
+        {
+            UnityEngine.SceneManagement.Scene scene =
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (roots[i].name == name) { return roots[i]; }
+            }
+            return null;
+        }
+
+        private static Material GetMaterial(Color color)
+        {
+            if (!AssetDatabase.IsValidFolder(MatFolder))
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/SaccFlightAI"))
+                {
+                    AssetDatabase.CreateFolder("Assets", "SaccFlightAI");
+                }
+                AssetDatabase.CreateFolder("Assets/SaccFlightAI", "Materials");
+            }
+
+            string path = MatFolder + "/Dbg_" + ColorUtility.ToHtmlStringRGB(color) + ".mat";
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) { return existing; }
+
+            Shader shader = Shader.Find("Unlit/Color");
+            if (shader == null) { shader = Shader.Find("Universal Render Pipeline/Unlit"); }
+            if (shader == null) { shader = Shader.Find("Standard"); }
+
+            Material mat = new Material(shader);
+            // 兼容内置管线(_Color)与 URP(_BaseColor)
+            if (mat.HasProperty("_BaseColor")) { mat.SetColor("_BaseColor", color); }
+            if (mat.HasProperty("_Color")) { mat.SetColor("_Color", color); }
+
+            AssetDatabase.CreateAsset(mat, path);
+            AssetDatabase.SaveAssets();
+            return mat;
+        }
+    }
+}
