@@ -271,6 +271,409 @@ namespace SaccFlightAI.EditorTools
         /// 返回 false 表示「资产刚建好、但还没被 UdonSharp 的静态查找表收录」，
         /// 需要一次域重载之后再执行本菜单项。
         /// </summary>
+        /// <summary>
+        /// 把 DFUNC_WaypointNav 装到选中载具上：
+        /// 建程序资产 → 加组件 → 接线 → 加进左手柄数组。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Setup Waypoint Nav On Selected Vehicle")]
+        public static void SetupWaypointNav()
+        {
+            if (!EnsureProgramAsset(typeof(DFUNC_WaypointNav), "DFUNC_WaypointNav")) { return; }
+
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            SaccAirVehicle sav = entity.GetComponentInChildren<SaccAirVehicle>(true);
+            if (sav == null) { Debug.LogError("[AI_PilotSetup] " + entity.name + " 上找不到 SaccAirVehicle。"); return; }
+
+            // 导航脚本自带完整控制律，**不依赖 AI_AltitudeHold**
+            // （那是给无人 NPC 飞机用的，普通玩家飞机上不该有它）。
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null)
+            {
+                nav = entity.gameObject.AddComponent<DFUNC_WaypointNav>();
+                Undo.RegisterCreatedObjectUndo(nav, "Add DFUNC_WaypointNav");
+            }
+
+            nav.SAVControl = sav;
+            nav.EntityControl = entity;
+
+            // 油门优先交给载具自带的 DFUNC_Cruise；没有就退回固定油门
+            DFUNC_Cruise cruise = entity.GetComponentInChildren<DFUNC_Cruise>(true);
+            nav.CruiseControl = cruise;
+            if (cruise == null)
+            {
+                Debug.LogWarning("[AI_PilotSetup] 载具上没有 DFUNC_Cruise —— "
+                    + "导航会退回固定巡航油门 CruiseThrottle，分段速度设定不生效。");
+            }
+            else
+            {
+                EditorUtility.SetDirty(cruise);
+            }
+            EditorUtility.SetDirty(nav);
+
+            // 拨盘高亮说明：DFUNC_Bomb **没有** Dial_Funcon（它不是切换型功能，
+            // 全包只有少数几个 DFUNC 不带高亮物体），所以这里没有东西可以接管。
+            // 本脚本的 Dial_Funcon 留空 = 开启时不会有图标点亮。
+            // 需要点亮的话，作者自己做一个 AP 图标物体拖进 Dial_Funcon 即可。
+
+            // 加进左手柄数组 —— 但**只在两个手柄都没有它的时候**。
+            // 否则会把已经替换到右手柄（BOMB 原位）的那份又加回左手柄，
+            // 结果导航同时挂在两个手柄上（真发生过）。
+            bool already = InDial(entity.Dial_Functions_L, nav) || InDial(entity.Dial_Functions_R, nav);
+            List<UdonSharpBehaviour> dial = new List<UdonSharpBehaviour>();
+            int purged = 0;
+            if (entity.Dial_Functions_L != null)
+            {
+                foreach (UdonSharpBehaviour b in entity.Dial_Functions_L)
+                {
+                    if (b == null) { purged++; continue; }
+                    dial.Add(b);
+                }
+            }
+            string where;
+            if (already)
+            {
+                where = "已在拨盘里，保持原位不动";
+            }
+            else
+            {
+                dial.Add(nav);
+                where = "追加到左手柄末尾";
+            }
+            entity.Dial_Functions_L = dial.ToArray();
+            EditorUtility.SetDirty(entity);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            Debug.Log("[AI_PilotSetup] 航路点导航装配完成：载具 " + entity.name + "（" + how
+                + "）。拨盘：" + where + "。左手柄 " + dial.Count + " 项（清空槽 " + purged + " 个），"
+                + "右手柄 " + ((entity.Dial_Functions_R != null) ? entity.Dial_Functions_R.Length : 0) + " 项。");
+        }
+
+        private static bool InDial(UdonSharpBehaviour[] dial, UdonSharpBehaviour target)
+        {
+            if (dial == null) { return false; }
+            foreach (UdonSharpBehaviour b in dial) { if (b == target) { return true; } }
+            return false;
+        }
+
+        /// <summary>
+        /// 生成一条演示用的**下降进近**航路点链，并把配置填进选中载具的导航脚本。
+        /// 仅供测试；正式地图请自己摆点。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Create Demo Waypoint Chain (Descent)")]
+        public static void CreateDemoWaypoints()
+        {
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 选中的载具上还没有 DFUNC_WaypointNav，"
+                    + "请先跑「Setup Waypoint Nav On Selected Vehicle」。");
+                return;
+            }
+
+            // 一条从 400 m 缓降到 60 m 的直线进近航线，沿 +Z 铺开
+            float[] ys = { 350f, 280f, 210f, 140f, 70f };
+            float[] zs = { 1500f, 3000f, 4500f, 6000f, 7500f };
+            int n = ys.Length;
+
+            GameObject root = FindRootObject("AI_Waypoints");
+            if (root == null) { root = new GameObject("AI_Waypoints"); Undo.RegisterCreatedObjectUndo(root, "Create AI_Waypoints"); }
+
+            Transform[] made = new Transform[n];
+            for (int i = 0; i < n; i++)
+            {
+                string nm = "WP" + (i + 1);
+                Transform t = root.transform.Find(nm);
+                if (t == null)
+                {
+                    GameObject g = new GameObject(nm);
+                    g.transform.SetParent(root.transform, false);
+                    Undo.RegisterCreatedObjectUndo(g, "Create " + nm);
+                    t = g.transform;
+                }
+                t.position = new Vector3(0f, ys[i], zs[i]);
+                made[i] = t;
+            }
+
+            // 初始航路点 = WP1，序列 = WP2..WP5
+            nav.InitialWaypointName = made[0].name;
+            nav.InitialSpeed = 200f;
+            nav.InitialMaxG = 2.5f;
+
+            int segs = n - 1;
+            nav.WaypointNames = new string[segs];
+            nav.SegmentSpeed = new float[segs];
+            nav.SegmentMaxG = new float[segs];
+            for (int i = 0; i < segs; i++)
+            {
+                nav.WaypointNames[i] = made[i + 1].name;
+                nav.SegmentSpeed[i] = 160f;
+                nav.SegmentMaxG[i] = 2f;
+            }
+
+            EditorUtility.SetDirty(nav);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            Debug.Log("[AI_PilotSetup] 演示航线已生成：初始点 " + made[0].name
+                + "，之后 " + segs + " 段（" + string.Join(" → ", System.Array.ConvertAll(nav.WaypointNames, x => x)) + "）。"
+                + " 高度 400 → 70 m，速度 200 → 160 m/s。");
+        }
+
+        /// <summary>
+        /// 把载具拨盘上的 BOMB 功能就地替换成航路点导航（AP）。
+        /// 先把导航从拨盘里摘掉，再放回原 BOMB 的位置，保证不重复。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Replace Bomb With Waypoint Nav (Selected Vehicle)")]
+        public static void ReplaceBombWithNav()
+        {
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 载具上没有 DFUNC_WaypointNav，"
+                    + "请先跑「Setup Waypoint Nav On Selected Vehicle」。");
+                return;
+            }
+
+            int replaced = 0;
+            replaced += ReplaceInDial(ref entity.Dial_Functions_L, nav, "左手柄");
+            replaced += ReplaceInDial(ref entity.Dial_Functions_R, nav, "右手柄");
+
+            // ---------------------------------------------------------------
+            // SAV_KeyboardControls 的 LfuncN / RfuncN 槽位也要一起换。
+            // 它才是"按键触发拨盘功能"的注册表（SAV_KeyboardControls.cs:60-138，
+            // 按下对应键就 SendCustomEvent("KeyboardInput")）。
+            // 只换拨盘不换这里 = 按下的键仍然打到 Bomb 身上 = 崩。
+            // ---------------------------------------------------------------
+            SAV_KeyboardControls kb = entity.GetComponentInChildren<SAV_KeyboardControls>(true);
+            int kbHits = 0;
+            if (kb != null)
+            {
+                System.Type kbt = typeof(SAV_KeyboardControls);
+                for (int i = 1; i <= 10; i++)
+                {
+                    kbHits += RewireKeySlot(kb, kbt, "Lfunc" + i, nav);
+                    kbHits += RewireKeySlot(kb, kbt, "Rfunc" + i, nav);
+                }
+                EditorUtility.SetDirty(kb);
+            }
+
+            // ---------------------------------------------------------------
+            // 把 DFUNC_Bomb **整个 GameObject 停用**（不删组件）。
+            //
+            // 为什么它必须处理：Bomb 被摘出拨盘后就再也收不到 SFEXT_L_EntityStart
+            // —— SaccEntity 只广播给 ExtensionUdonBehaviours + 两个拨盘数组
+            //（SaccEntity.cs:1335），于是它的 EntityControl 永远是 null，
+            // 而 KeyboardInput() 一被调用就在 DFUNC_Bomb.cs:505 抛
+            // NullReferenceException 并把整个 UdonBehaviour 永久 halt。
+            //
+            // 为什么是停用而不是删除：SF-1 是**预制体实例**，删组件会留下
+            // "removed component" 覆写，UdonSharp 随后报
+            // "Cannot upgrade scene behaviour ... its prefab must be upgraded"。
+            // 停用 GameObject 同样能止住 Update()，且不碰预制体。
+            // 按键注册表已经改指向本脚本，没人会再 SendCustomEvent 给 Bomb。
+            // ---------------------------------------------------------------
+            int bombDisabled = 0;
+            DFUNC_Bomb[] bombs = entity.GetComponentsInChildren<DFUNC_Bomb>(true);
+            foreach (DFUNC_Bomb b in bombs)
+            {
+                if (b.gameObject.activeSelf)
+                {
+                    Debug.Log("[AI_PilotSetup] 停用 DFUNC_Bomb 所在物体（已不在拨盘上，留着会在 EntityControl==null 时崩）: "
+                        + b.gameObject.name);
+                    Undo.RecordObject(b.gameObject, "Disable DFUNC_Bomb");
+                    b.gameObject.SetActive(false);
+                    bombDisabled++;
+                }
+            }
+
+            EditorUtility.SetDirty(entity);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            if (replaced == 0 && kbHits == 0 && bombDisabled == 0)
+            {
+                Debug.LogWarning("[AI_PilotSetup] 没找到可替换的东西：两个拨盘里都没有名字带 Bomb 的功能，"
+                    + "SAV_KeyboardControls 也在（" + (kb != null ? "有" : "无") + "）。"
+                    + "左手柄 " + entity.Dial_Functions_L.Length + " 项，"
+                    + "右手柄 " + entity.Dial_Functions_R.Length + " 项。");
+            }
+            else
+            {
+                Debug.Log("[AI_PilotSetup] BOMB → AP 完成：拨盘 " + replaced + " 处，"
+                    + "按键注册表 " + kbHits + " 处，停用 Bomb 物体 " + bombDisabled + " 个。"
+                    + " 左手柄 " + entity.Dial_Functions_L.Length + " 项，"
+                    + "右手柄 " + entity.Dial_Functions_R.Length + " 项。");
+            }
+        }
+
+        /// <summary>按键注册表里某个槽位指向 Bomb 的话，改成指向 nav</summary>
+        private static int RewireKeySlot(SAV_KeyboardControls kb, System.Type kbt, string fieldName, UdonSharpBehaviour nav)
+        {
+            System.Reflection.FieldInfo f = kbt.GetField(fieldName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            if (f == null) { return 0; }
+
+            UdonSharpBehaviour cur = f.GetValue(kb) as UdonSharpBehaviour;
+            if (cur == null) { return 0; }
+            if (cur.GetType().Name == "DFUNC_Bomb" || cur.GetType().Name.Contains("Bomb"))
+            {
+                f.SetValue(kb, nav);
+                Debug.Log("[AI_PilotSetup] 按键注册表 " + fieldName + "：" + cur.GetType().Name + " → DFUNC_WaypointNav");
+                return 1;
+            }
+            return 0;
+        }
+
+        /// <summary>把 dial 里所有名字带 Bomb 的项换成 nav；同时把 nav 的旧位置摘掉。</summary>
+        private static int ReplaceInDial(ref UdonSharpBehaviour[] dial, UdonSharpBehaviour nav, string label)
+        {
+            if (dial == null) { return 0; }
+
+            // 先确认这个拨盘里**真的有** Bomb 可换。没有就整支不动 ——
+            // 否则会把已经安放好的 nav 摘掉却无处可放，导航就掉出拨盘了（真发生过）。
+            int bombCount = 0;
+            foreach (UdonSharpBehaviour b in dial)
+            {
+                if (b == null) { continue; }
+                string n = b.GetType().Name;
+                if (n == "DFUNC_Bomb" || n.Contains("Bomb")) { bombCount++; }
+            }
+            if (bombCount == 0) { return 0; }
+
+            int hits = 0;
+            int removed = 0;
+            List<UdonSharpBehaviour> outp = new List<UdonSharpBehaviour>();
+            foreach (UdonSharpBehaviour b in dial)
+            {
+                if (b == null) { continue; }
+                if (b == nav)
+                {
+                    // 旧位置摘掉：只在 BOMB 的位置放回一份，避免同时挂在两个拨盘上。
+                    removed++;
+                    continue;
+                }
+
+                string tn = b.GetType().Name;
+                if (tn == "DFUNC_Bomb" || tn.Contains("Bomb"))
+                {
+                    outp.Add(nav);
+                    hits++;
+                    Debug.Log("[AI_PilotSetup] " + label + "：" + tn + " → DFUNC_WaypointNav");
+                }
+                else
+                {
+                    outp.Add(b);
+                }
+            }
+            if (hits > 0 || removed > 0)
+            {
+                dial = outp.ToArray();
+                if (removed > 0)
+                {
+                    Debug.Log("[AI_PilotSetup] " + label + "：从旧位置摘除 DFUNC_WaypointNav " + removed + " 处");
+                }
+            }
+            return hits;
+        }
+
+        /// <summary>
+        /// 把导航放回右手柄，位置取按键注册表里那个槽位的下标。
+        /// 按键槽位和拨盘格子本来就该对应（RfuncN ↔ 下标 N-1），用它当依据最稳。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Restore Waypoint Nav To Right Dial (Selected Vehicle)")]
+        public static void RestoreNavToRightDial()
+        {
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null) { Debug.LogError("[AI_PilotSetup] 载具上没有 DFUNC_WaypointNav。"); return; }
+
+            // 从按键注册表反推格子号
+            int slot = -1;
+            SAV_KeyboardControls kb = entity.GetComponentInChildren<SAV_KeyboardControls>(true);
+            if (kb != null)
+            {
+                System.Type kbt = typeof(SAV_KeyboardControls);
+                for (int i = 1; i <= 10 && slot < 0; i++)
+                {
+                    System.Reflection.FieldInfo f = kbt.GetField("Rfunc" + i,
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                    if (f == null) { continue; }
+                    if ((f.GetValue(kb) as UdonSharpBehaviour) == nav) { slot = i - 1; }
+                }
+            }
+
+            List<UdonSharpBehaviour> outp = new List<UdonSharpBehaviour>();
+            int cut = -1;
+            if (entity.Dial_Functions_R != null)
+            {
+                for (int i = 0; i < entity.Dial_Functions_R.Length; i++)
+                {
+                    UdonSharpBehaviour b = entity.Dial_Functions_R[i];
+                    if (b == null) { continue; }
+                    if (b == nav) { continue; }   // 旧位置摘掉
+                    if (cut < 0 && slot >= 0 && i >= slot) { cut = outp.Count; }
+                    outp.Add(b);
+                }
+            }
+            if (cut < 0) { cut = outp.Count; }
+            outp.Insert(cut, nav);
+
+            entity.Dial_Functions_R = outp.ToArray();
+            EditorUtility.SetDirty(entity);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+
+            Debug.Log("[AI_PilotSetup] 导航已放回右手柄第 " + cut + " 格（按键注册表说它在 Rfunc" + (slot + 1)
+                + "）。右手柄现在 " + outp.Count + " 项，左手柄 "
+                + ((entity.Dial_Functions_L != null) ? entity.Dial_Functions_L.Length : 0) + " 项。");
+        }
+
+        /// <summary>
+        /// 把航路点导航从**左手柄**摘掉（保留右手柄那份）。
+        /// 用在「装配时加到了左手柄，但其实应该待在 BOMB 原来的右手柄位置」这种情况。
+        /// </summary>
+        [MenuItem("SaccFlightAI/Purge Waypoint Nav From Left Dial (Selected Vehicle)")]
+        public static void PurgeNavFromLeftDial()
+        {
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null) { Debug.LogError("[AI_PilotSetup] 载具上没有 DFUNC_WaypointNav。"); return; }
+
+            int n = PurgeFromDial(ref entity.Dial_Functions_L, nav, "左手柄");
+            EditorUtility.SetDirty(entity);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+            Debug.Log("[AI_PilotSetup] 左手柄摘除 " + n + " 处。左手柄现在 "
+                + entity.Dial_Functions_L.Length + " 项，右手柄 " + entity.Dial_Functions_R.Length + " 项。");
+        }
+
+        private static int PurgeFromDial(ref UdonSharpBehaviour[] dial, UdonSharpBehaviour nav, string label)
+        {
+            if (dial == null) { return 0; }
+            int removed = 0;
+            List<UdonSharpBehaviour> outp = new List<UdonSharpBehaviour>();
+            foreach (UdonSharpBehaviour b in dial)
+            {
+                if (b == null) { continue; }
+                if (b == nav) { removed++; continue; }
+                outp.Add(b);
+            }
+            if (removed > 0)
+            {
+                dial = outp.ToArray();
+                Debug.Log("[AI_PilotSetup] " + label + "：摘除 DFUNC_WaypointNav " + removed + " 处");
+            }
+            return removed;
+        }
+
         private static bool EnsureProgramAsset(System.Type behaviourType, string assetName)
         {
             string path = ProgramAssetFolder + "/" + assetName + ".asset";
