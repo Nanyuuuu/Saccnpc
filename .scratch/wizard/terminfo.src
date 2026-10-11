@@ -1,0 +1,26 @@
+# 最小 xterm 兼容 terminfo 源
+#
+# 为什么需要它：DSH 自带的 Git for Windows 缺了整个 terminfo 数据库
+# （/usr/share/terminfo 不存在），于是 tput 对任何 TERM 值都报
+# "unknown terminal"。wizard 库的 _clear() 会调 `tput clear`，
+# 在 set -e 下失败即中断脚本。
+#
+# 本条目只声明 wizard 库实际用到的那几个能力：
+#   colors / clear / bold / dim / sgr0 / setaf
+# 一个条目挂多个别名，这样 mintty 给的 xterm 和 xterm-256color 都能命中。
+xterm|xterm-256color|xterm-color|mintty|screen|vt100|ansi,
+	am, xenl, msgr,
+	colors#256, cols#80, it#8, lines#24, pairs#32767,
+	bel=^G, blink=\E[5m, bold=\E[1m, dim=\E[2m,
+	civis=\E[?25l, cnorm=\E[?25h,
+	clear=\E[H\E[2J,
+	cr=\r, cud1=\n, ind=\n, ht=^I,
+	ed=\E[J, el=\E[K, el1=\E[1K,
+	home=\E[H, hpa=\E[%i%p1%dG, vpa=\E[%i%p1%dd,
+	cub1=\b, cuf1=\E[C, cuu1=\E[A,
+	op=\E[39;49m,
+	rev=\E[7m, rmso=\E[27m, rmul=\E[24m,
+	sgr0=\E(B\E[m,
+	setaf=\E[38;5;%p1%dm,
+	setab=\E[48;5;%p1%dm,
+	smso=\E[7m, smul=\E[4m,
