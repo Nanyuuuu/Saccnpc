@@ -1,0 +1,42 @@
+# 换行策略
+#
+# 起因：提交 Unity 资产时 git 一直警告 "LF will be replaced by CRLF"。
+# Unity 的 YAML 资产被转换换行后再复制回项目，会产生无意义的 diff，
+# 也会让 GUI 里的 inspector 显示脏。
+
+# ── Unity 的 YAML 资产：完全禁止任何换行转换 ──
+*.mat        -text
+*.asset      -text
+*.prefab     -text
+*.unity      -text
+*.meta       -text
+*.controller -text
+*.anim       -text
+
+# ── 源码与文档：仓库内统一 LF ──
+*.cs   text eol=lf
+*.md   text eol=lf
+*.sh   text eol=lf
+*.mjs  text eol=lf
+*.js   text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf
+*.txt  text eol=lf
+
+# ── Windows 批处理要 CRLF，否则某些解析器会出问题 ──
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+# ── 二进制：别碰 ──
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.tga  binary
+*.psd  binary
+*.fbx  binary
+*.wav  binary
+*.ogg  binary
+*.mp3  binary
+*.dll  binary
+*.so   binary
+*.dylib binary
