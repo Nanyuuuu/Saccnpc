@@ -278,6 +278,7 @@ namespace SaccFlightAI.EditorTools
         [MenuItem("SaccFlightAI/Setup Waypoint Nav On Selected Vehicle")]
         public static void SetupWaypointNav()
         {
+            SaccFlightAI.Editor.WaypointTools.Prepare();
             if (!EnsureProgramAsset(typeof(DFUNC_WaypointNav), "DFUNC_WaypointNav")) { return; }
 
             SaccEntity entity = ResolveEntity(out string how);
@@ -298,19 +299,23 @@ namespace SaccFlightAI.EditorTools
             nav.SAVControl = sav;
             nav.EntityControl = entity;
 
-            // 油门优先交给载具自带的 DFUNC_Cruise；没有就退回固定油门
+            // 自带速度控制；定速引用仅用于接管前关闭它。
             DFUNC_Cruise cruise = entity.GetComponentInChildren<DFUNC_Cruise>(true);
             nav.CruiseControl = cruise;
+            nav.BrakeControl = entity.GetComponentInChildren<DFUNC_Brake>(true);
+            nav.GearControl = entity.GetComponentInChildren<DFUNC_Gear>(true);
             if (cruise == null)
             {
-                Debug.LogWarning("[AI_PilotSetup] 载具上没有 DFUNC_Cruise —— "
-                    + "导航会退回固定巡航油门 CruiseThrottle，分段速度设定不生效。");
+                Debug.Log("[AI_PilotSetup] 未连接 DFUNC_Cruise，导航仍使用自带速度控制。");
             }
             else
             {
                 EditorUtility.SetDirty(cruise);
             }
             EditorUtility.SetDirty(nav);
+
+            // 若作为拨盘功能挂载，从 ExtensionUdonBehaviours 摘除重复项，避免 SFEXT_* 双倍派发
+            DeduplicateExtension(entity, nav);
 
             // 拨盘高亮说明：DFUNC_Bomb **没有** Dial_Funcon（它不是切换型功能，
             // 全包只有少数几个 DFUNC 不带高亮物体），所以这里没有东西可以接管。
@@ -375,6 +380,8 @@ namespace SaccFlightAI.EditorTools
                 return;
             }
 
+            if (nav.InitialWaypoint != null || (nav.Waypoints != null && nav.Waypoints.Length > 0))
+            { Debug.LogWarning("[WaypointNav] 已有逐点配置，演示航线不覆盖现有配置。"); return; }
             // 一条从 400 m 缓降到 60 m 的直线进近航线，沿 +Z 铺开
             float[] ys = { 350f, 280f, 210f, 140f, 70f };
             float[] zs = { 1500f, 3000f, 4500f, 6000f, 7500f };
@@ -414,6 +421,8 @@ namespace SaccFlightAI.EditorTools
                 nav.SegmentSpeed[i] = 160f;
                 nav.SegmentMaxG[i] = 2f;
             }
+
+            SaccFlightAI.Editor.WaypointTools.Migrate(nav);
 
             EditorUtility.SetDirty(nav);
             EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
@@ -672,6 +681,299 @@ namespace SaccFlightAI.EditorTools
                 Debug.Log("[AI_PilotSetup] " + label + "：摘除 DFUNC_WaypointNav " + removed + " 处");
             }
             return removed;
+        }
+
+        private static int DeduplicateExtension(SaccEntity entity, UdonSharpBehaviour target)
+        {
+            if (entity == null || entity.ExtensionUdonBehaviours == null || target == null) { return 0; }
+            int removed = 0;
+            List<UdonSharpBehaviour> list = new List<UdonSharpBehaviour>();
+            foreach (UdonSharpBehaviour b in entity.ExtensionUdonBehaviours)
+            {
+                if (b == null || b == target) { if (b == target) removed++; continue; }
+                list.Add(b);
+            }
+            if (removed > 0 || list.Count != entity.ExtensionUdonBehaviours.Length)
+            {
+                entity.ExtensionUdonBehaviours = list.ToArray();
+                EditorUtility.SetDirty(entity);
+            }
+            return removed;
+        }
+
+        [MenuItem("SaccFlightAI/Setup Unmanned NPC Waypoint Flight")]
+        public static void SetupUnmannedNPC()
+        {
+            SaccFlightAI.Editor.WaypointTools.Prepare();
+            if (!EnsureProgramAsset(typeof(DFUNC_WaypointNav), "DFUNC_WaypointNav")) { return; }
+
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+            SaccAirVehicle sav = entity.GetComponentInChildren<SaccAirVehicle>(true);
+            if (sav == null) { Debug.LogError("[AI_PilotSetup] 找不到 SaccAirVehicle。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null)
+            {
+                nav = entity.gameObject.AddComponent<DFUNC_WaypointNav>();
+                Undo.RegisterCreatedObjectUndo(nav, "Add DFUNC_WaypointNav");
+            }
+
+            nav.SAVControl = sav;
+            nav.EntityControl = entity;
+            nav.CruiseControl = entity.GetComponentInChildren<DFUNC_Cruise>(true);
+            nav.BrakeControl = entity.GetComponentInChildren<DFUNC_Brake>(true);
+            nav.GearControl = entity.GetComponentInChildren<DFUNC_Gear>(true);
+            nav.UnmannedNPCMode = true;
+            nav.LoopRoute = true;
+            nav.AutoAdaptVehicleGains = true;
+
+            PurgeFromDial(ref entity.Dial_Functions_L, nav, "左手柄");
+            PurgeFromDial(ref entity.Dial_Functions_R, nav, "右手柄");
+            if (!IsRegistered(entity, nav))
+            {
+                List<UdonSharpBehaviour> ext = new List<UdonSharpBehaviour>();
+                if (entity.ExtensionUdonBehaviours != null)
+                {
+                    foreach (var b in entity.ExtensionUdonBehaviours) { if (b != null) ext.Add(b); }
+                }
+                ext.Add(nav);
+                entity.ExtensionUdonBehaviours = ext.ToArray();
+            }
+
+            UdonSharpEditorUtility.CopyProxyToUdon(nav);
+            UdonSharpEditorUtility.CopyProxyToUdon(entity);
+            EditorUtility.SetDirty(nav);
+            EditorUtility.SetDirty(entity);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+            Debug.Log("[AI_PilotSetup] 无人 NPC 自动航点巡航装配完成：" + entity.name + "（" + how + "）。");
+        }
+
+        [MenuItem("SaccFlightAI/Repair & Sync Current Scene WaypointNav")]
+        public static void RepairCurrentScene()
+        {
+            SaccFlightAI.Editor.WaypointTools.Prepare();
+            RemoveDebugObjects();
+
+            int repaired = 0;
+            foreach (DFUNC_WaypointNav nav in Object.FindObjectsOfType<DFUNC_WaypointNav>(true))
+            {
+                SaccEntity entity = nav.EntityControl != null ? nav.EntityControl : nav.GetComponentInParent<SaccEntity>();
+                if (entity == null) { continue; }
+                SaccAirVehicle sav = nav.SAVControl as SaccAirVehicle;
+                if (sav == null) { sav = entity.GetComponentInChildren<SaccAirVehicle>(true); }
+
+                nav.SAVControl = sav;
+                nav.EntityControl = entity;
+                nav.CruiseControl = entity.GetComponentInChildren<DFUNC_Cruise>(true);
+                nav.BrakeControl = entity.GetComponentInChildren<DFUNC_Brake>(true);
+                nav.GearControl = entity.GetComponentInChildren<DFUNC_Gear>(true);
+                nav.AutoAdaptVehicleGains = true;
+                nav.FlightStyle = 0;
+                nav.PitchResponseScale = 1f;
+                nav.RollResponseScale = 1f;
+                nav.YawResponseScale = 1f;
+                nav.VectorGuidanceGain = 0.65f;
+                nav.LookAheadTime = 3.5f;
+                nav.MinimumLookAhead = 180f;
+                nav.LookAheadTurnRadii = 0.85f;
+                nav.MaxBank = 75f;
+                nav.DefaultMaxG = 6f;
+                nav.MinTransportG = 0.25f;
+                nav.MinSafeAltitude = 120f;
+                nav.PitchGGain = 0.14f;
+                nav.PitchQFeedforward = 0.25f;
+                nav.PitchRateDamp = 0.25f;
+                nav.PitchIntegralGain = 0.08f;
+                nav.RollGain = 0.018f;
+                nav.RollRateDamp = 0.09f;
+                nav.YawCoordination = true;
+                nav.YawRateGain = 0.6f;
+                nav.SideslipGain = 0.05f;
+                nav.MaxYaw = 0.5f;
+                nav.SpeedProportional = 0.04f;
+                nav.SpeedIntegral = 0.03f;
+                nav.InitialThrottle = 0.65f;
+                nav.EnableDiveAirbrake = true;
+                nav.OverspeedAirbrakeBand = 15f;
+                nav.ArriveRadius = 150f;
+                nav.ArriveAltTolerance = 50f;
+                nav.MaxReattackAttempts = 3;
+                nav.LoopRoute = true;
+                nav.UnmannedNPCMode = false;
+
+                // 拨盘与扩展列表去重：若位于拨盘，则从 ExtensionUdonBehaviours 摘除
+                if (nav.Dial_Funcon == null && !InDial(entity.Dial_Functions_R, nav) && !InDial(entity.Dial_Functions_L, nav))
+                {
+                    if (!IsRegistered(entity, nav))
+                    {
+                        var ext = new List<UdonSharpBehaviour>();
+                        if (entity.ExtensionUdonBehaviours != null)
+                        {
+                            foreach (var b in entity.ExtensionUdonBehaviours) { if (b != null) ext.Add(b); }
+                        }
+                        ext.Add(nav);
+                        entity.ExtensionUdonBehaviours = ext.ToArray();
+                    }
+                }
+                else
+                {
+                    PurgeFromDial(ref entity.Dial_Functions_L, nav, "左手柄");
+                    DeduplicateExtension(entity, nav);
+                }
+
+                // 清理拨盘空槽
+                entity.Dial_Functions_L = CleanNulls(entity.Dial_Functions_L);
+                entity.Dial_Functions_R = CleanNulls(entity.Dial_Functions_R);
+                entity.ExtensionUdonBehaviours = CleanNulls(entity.ExtensionUdonBehaviours);
+
+                UdonSharpEditorUtility.CopyProxyToUdon(nav);
+                UdonSharpEditorUtility.CopyProxyToUdon(entity);
+                EditorUtility.SetDirty(nav);
+                EditorUtility.SetDirty(entity);
+
+                SAV_KeyboardControls kb = entity.GetComponentInChildren<SAV_KeyboardControls>(true);
+                if (kb != null)
+                {
+                    UdonSharpEditorUtility.CopyProxyToUdon(kb);
+                    EditorUtility.SetDirty(kb);
+                }
+                repaired++;
+            }
+
+            foreach (WaypointSettings wp in Object.FindObjectsOfType<WaypointSettings>(true))
+            {
+                UdonSharpEditorUtility.CopyProxyToUdon(wp);
+                EditorUtility.SetDirty(wp);
+            }
+
+            EditorSceneManager.MarkAllScenesDirty();
+            EditorSceneManager.SaveOpenScenes();
+            Debug.Log("[AI_PilotSetup] 场景 WaypointNav 修复与 Udon 同步完成，共处理 " + repaired + " 架载具。");
+        }
+
+        [MenuItem("SaccFlightAI/Create Complex 3D Test Route")]
+        public static void CreateComplex3DTestRoute()
+        {
+            SaccFlightAI.Editor.WaypointTools.Prepare();
+            SaccEntity entity = ResolveEntity(out string how);
+            if (entity == null) { Debug.LogError("[AI_PilotSetup] 场景里找不到 SaccEntity。"); return; }
+
+            DFUNC_WaypointNav nav = entity.GetComponent<DFUNC_WaypointNav>();
+            if (nav == null)
+            {
+                Debug.LogError("[AI_PilotSetup] 选中载具上没有 DFUNC_WaypointNav，请先执行 Setup Waypoint Nav。");
+                return;
+            }
+
+            GameObject root = FindRootObject("AI_Waypoints");
+            if (root == null)
+            {
+                root = new GameObject("AI_Waypoints");
+                Undo.RegisterCreatedObjectUndo(root, "Create AI_Waypoints");
+            }
+            root.transform.position = Vector3.zero;
+
+            // 6 个三维复杂机动航点：平飞对准 → 斜向65°右爬(+360m) → 110°右急转俯冲(-300m) → 100°右爬严格过门(+440m) → S弯左俯(-400m) → 130°左掉头闭合循环
+            Vector3[] positions = new[]
+            {
+                new Vector3(0f, 220f, 1400f),
+                new Vector3(1200f, 580f, 2600f),
+                new Vector3(2400f, 280f, 1600f),
+                new Vector3(1100f, 720f, 400f),
+                new Vector3(-800f, 320f, 1200f),
+                new Vector3(-900f, 220f, 200f)
+            };
+            float[] speeds = { 160f, 170f, 180f, 160f, 175f, 155f };
+            bool[] flyOvers = { false, false, false, true, false, true };
+
+            Material gateMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/SaccFlightAI/Materials/Dbg_3399FF.mat");
+            if (gateMat == null) { gateMat = GetMaterial(new Color(0.2f, 0.6f, 1f)); }
+
+            WaypointSettings[] created = new WaypointSettings[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                string wpName = "WP" + (i + 1);
+                Transform t = root.transform.Find(wpName);
+                GameObject go;
+                if (t == null)
+                {
+                    go = new GameObject(wpName);
+                    go.transform.SetParent(root.transform, false);
+                    Undo.RegisterCreatedObjectUndo(go, "Create " + wpName);
+                }
+                else
+                {
+                    go = t.gameObject;
+                }
+                go.transform.position = positions[i];
+                if (i + 1 < positions.Length)
+                {
+                    Vector3 fwd = positions[i + 1] - positions[i];
+                    if (fwd.sqrMagnitude > 1f) { go.transform.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up); }
+                }
+                else
+                {
+                    Vector3 fwd = positions[0] - positions[i];
+                    if (fwd.sqrMagnitude > 1f) { go.transform.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up); }
+                }
+
+                // 保留/重建视觉门框 Cube（纯视觉，关闭碰撞体）
+                Transform cubeT = go.transform.Find("Cube");
+                GameObject cube;
+                if (cubeT == null)
+                {
+                    cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    cube.name = "Cube";
+                    cube.transform.SetParent(go.transform, false);
+                }
+                else
+                {
+                    cube = cubeT.gameObject;
+                }
+                cube.layer = 31;
+                cube.transform.localPosition = Vector3.zero;
+                cube.transform.localRotation = Quaternion.identity;
+                cube.transform.localScale = new Vector3(400f, 100f, 1f);
+                Collider col = cube.GetComponent<Collider>();
+                if (col != null) { col.enabled = false; }
+                Renderer rend = cube.GetComponent<Renderer>();
+                if (rend != null && gateMat != null) { rend.sharedMaterial = gateMat; }
+
+                WaypointSettings ws = go.GetComponent<WaypointSettings>();
+                if (ws == null) { ws = UdonSharpUndo.AddComponent<WaypointSettings>(go); }
+                ws.Speed = speeds[i];
+                ws.SpecifyMaxG = false;
+                ws.MaxG = 4f;
+                ws.SpecifyAoA = false;
+                ws.AoA = 5f;
+                ws.FlyOver = flyOvers[i];
+                ws.CustomArriveRadius = 0f;
+                ws.CustomAltTolerance = 0f;
+                UdonSharpEditorUtility.CopyProxyToUdon(ws);
+                EditorUtility.SetDirty(ws);
+                created[i] = ws;
+            }
+
+            nav.InitialWaypoint = created[0];
+            var seq = new WaypointSettings[created.Length - 1];
+            for (int i = 1; i < created.Length; i++) { seq[i - 1] = created[i]; }
+            nav.Waypoints = seq;
+            nav.LoopRoute = true;
+            nav.UnmannedNPCMode = false;
+            UdonSharpEditorUtility.CopyProxyToUdon(nav);
+            EditorUtility.SetDirty(nav);
+            EditorSceneManager.MarkSceneDirty(entity.gameObject.scene);
+            EditorSceneManager.SaveOpenScenes();
+            Debug.Log("[AI_PilotSetup] 复杂三维测试航线已创建并保存（WP1..WP6，含斜爬/急转俯冲/S弯/严格过门与循环）。");
+        }
+
+        private static UdonSharpBehaviour[] CleanNulls(UdonSharpBehaviour[] arr)
+        {
+            if (arr == null) { return new UdonSharpBehaviour[0]; }
+            var list = new List<UdonSharpBehaviour>();
+            foreach (var b in arr) { if (b != null) list.Add(b); }
+            return list.ToArray();
         }
 
         private static bool EnsureProgramAsset(System.Type behaviourType, string assetName)

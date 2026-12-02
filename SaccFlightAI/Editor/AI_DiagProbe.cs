@@ -5,11 +5,22 @@ using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
+using UdonSharp;
+using VRC.Udon;
+using SaccFlightAndVehicles;
 
 namespace SaccFlightAI.Diagnostics
 {
     /// <summary>
     /// 只读诊断探针 —— 专查「地面效应在 400 米高空被误触发」。
+    ///
+    /// 现另含**驾驶杆输出监控**（`STICK` 段）：每帧记录俯仰（竖直）与滚转（水平）
+    /// 两个轴向的舵量，来源链路分层列出 ——
+    ///   raw  = `RotationInputs`   （进入气动前那一刻的**生效**舵量；SAV L1380）
+    ///   cmd  = `JoystickOverride` （外部脚本/AI 写入的**指令**）
+    /// 两者只有 `joStk=1`（`JoystickOverridden` 计数 &gt; 0）时才相同；
+    /// 不等即「有人拿走了操纵通道」，相等即「无人在管、读数为遥控/玩家的真实输入」。
+    /// 归一后：俯仰 &gt; 0 = 低头、滚转 &lt; 0 = 右滚（均为实测约定，见 DFUNC_WaypointNav 文件头）。
     ///
     /// 为什么是纯静态的编辑器钩子，而不是挂 MonoBehaviour：
     /// 实测挂组件的路子踩了两个坑 —— ① 放在 Editor 程序集里的 MonoBehaviour 在
@@ -32,15 +43,19 @@ namespace SaccFlightAI.Diagnostics
 
         private static Rigidbody _rb;
         private static MonoBehaviour _sav;
+        private static UdonBehaviour _savUdon;      // ★ SAV 的 Udon 运行时（真正的数据源）
+        private static UdonBehaviour _entityUdon;   // ★ SaccEntity 的 Udon 运行时
         private static Transform _geEmpty;
         private static float _maxDist = 7f;
         private static float _nextSample;
         private static int _samples;
         private static int _sentinelHits;
         private static int _geEngaged;
+        private static int _deadReads;              // Udon 变量疑似全默认值的样本数
         private static StreamWriter _w;
         private static string _path;
         private static bool _resolved;
+        private static string[] _badVars;            // Udon 里不存在的变量名（跳过，避免刷错误）
         private static Vector3 _lastVel;
         private static bool _hasLastVel;
 
@@ -59,6 +74,7 @@ namespace SaccFlightAI.Diagnostics
             {
                 _samples = 0; _sentinelHits = 0; _geEngaged = 0; _nextSample = 0f;
                 _resolved = false; _sav = null; _rb = null; _geEmpty = null;
+                _savUdon = null; _entityUdon = null; _deadReads = 0; _badVars = null;
                 _hasLastVel = false;
                 CloseWriter();
             }
@@ -182,33 +198,110 @@ namespace SaccFlightAI.Diagnostics
                 return;
             }
 
+            // ★ 关键：C# 代理组件上的字段**不是运行时的值**。
+            // 曾经读 `Fld(_sav,"AirSpeed")` 得到 0.0，而同一行 rb.velocity 明明是 182.5 ——
+            // 代理字段只在编辑期 CopyUdonToProxy 时写过一次，之后就不再更新。
+            // 项目里既有的探针（AI_NavTestProbe / WaypointFlightProbe）都用 UdonBehaviour
+            // + GetProgramVariable 读运行时，这里同样照做。读不到才退回代理字段。
+            UdonBehaviour savUd = UdonOf(sav.gameObject);
+            UdonBehaviour entUd = null;
+            var entity = sav.GetComponentInParent<SaccEntity>();
+            if (entity != null) { entUd = UdonOf(entity.gameObject); }
+
             _sav = sav;
             _rb = rb;
-            _geEmpty = Fld(_sav, "GroundEffectEmpty") as Transform;
-            object md = Fld(_sav, "GroundEffectMaxDistance");
-            if (md != null) { _maxDist = Convert.ToSingle(md); }
+            _savUdon = savUd;
+            _entityUdon = entUd;
+
+            // 地面效应那两个 Transform 只在**画出来的世界**里存在。
+            // 场景真的跑起来时 Sacc 会在运行时把它们设成 null（实测 CenterOfThrust/Lift/Drag
+            // 全是 NULL），只在编辑期的 prefab 上才看得到坐标 —— 两种都记一份，免得误判。
+            if (savUd != null)
+            {
+                _geEmpty = savUd.GetProgramVariable("GroundEffectEmpty") as Transform;
+                if (_geEmpty == null)
+                {
+                    var geProxy = Fld(sav, "GroundEffectEmpty") as Transform;
+                    if (geProxy != null)
+                    {
+                        Line("  note: 运行时 GroundEffectEmpty=null；代理上为 '" + geProxy.name + "'" + V3(geProxy.position));
+                        _geEmpty = geProxy;
+                    }
+                }
+                object md = savUd.GetProgramVariable("GroundEffectMaxDistance");
+                if (md != null) { _maxDist = Convert.ToSingle(md); }
+            }
+            if (_geEmpty == null) { _geEmpty = Fld(sav, "GroundEffectEmpty") as Transform; }
+            if (_maxDist <= 0f) { object md2 = Fld(sav, "GroundEffectMaxDistance"); if (md2 != null) { _maxDist = Convert.ToSingle(md2); } }
 
             _resolved = true;
             string info = "RESOLVED candidates=" + scanned
                 + " obj=" + _sav.gameObject.name
                 + " savType=" + _sav.GetType().FullName
+                + " savUd=" + (savUd != null ? "yes" : "NULL")
+                + " entUd=" + (entUd != null ? "yes" : "NULL")
                 + " rb=" + (_rb != null)
                 + " geEmpty=" + (_geEmpty != null ? "'" + _geEmpty.name + "'" + V3(_geEmpty.position) : "NULL")
-                + " maxDist=" + _maxDist
+                + " maxDist=" + _maxDist.ToString("0.0")
                 + " mask=" + GroundEffectLayers
-                + " GELiftMax=" + Str(Fld(_sav, "GroundEffectLiftMax"))
-                + " GEStrength=" + Str(Fld(_sav, "GroundEffectStrength"))
+                + " GELiftMax=" + Str(Num("GroundEffectLiftMax"))
+                + " GEStrength=" + Str(Num("GroundEffectStrength"))
                 + " mass=" + (_rb != null ? _rb.mass.ToString("0.0") : "-")
                 + " useGravity=" + (_rb != null ? _rb.useGravity.ToString() : "-")
                 + " constraints=" + (_rb != null ? _rb.constraints.ToString() : "-");
             Line(info);
             Debug.Log(Prefix + " " + info);
 
+            // ★ 数据源自证：Udon 与代理各读一遍，指出谁是真的。
+            Line("  source: udon.AirSpeed=" + Str(Num("AirSpeed")) + " proxy.AirSpeed=" + Str(Fld(_sav, "AirSpeed")));
+            if (savUd == null)
+            {
+                Line("  !! savUd=NULL —— 只读得到代理字段，数字不可信。");
+                Debug.LogWarning(Prefix + " SAV 的 UdonBehaviour 没找到，数据源仍是代理字段。");
+            }
+
             // 施力点：CenterOfThrust 存在与否会改变力施加的参考系
             Line("  dbg:" + Tf("CenterOfThrust") + Tf("CenterOfLift") + Tf("CenterOfDrag")
                 + Tf("CenterOfMass") + Tf("PitchMoment") + Tf("YawMoment")
                 + " | rbGo=" + (_rb != null ? _rb.gameObject.name : "-")
                 + " rbPos=" + (_rb != null ? V3(_rb.position) : "-"));
+        }
+
+        /// <summary>
+        /// 找 UdonSharpBehaviour 的 Udon 运行时：优先用 UdonSharp 自己的反向指针，
+        /// 找不到则回退到“同一物体上哪一个 UdonBehaviour 的 programSource 指向这个类型”。
+        /// </summary>
+        private static UdonBehaviour UdonOf(GameObject go)
+        {
+            if (go == null) { return null; }
+
+            var uds = go.GetComponents<UdonBehaviour>();
+            for (int i = 0; i < uds.Length; i++)
+            {
+                if (uds[i] == null) { continue; }
+                object owner = Fld(uds[i], "backingBehaviour");   // UdonSharpBehaviour.backingBehaviour
+                if (owner is GameObject og && og == go) { return uds[i]; }
+            }
+
+            // 回退：按 programSource 的类型名匹配
+            for (int i = 0; i < uds.Length; i++)
+            {
+                if (uds[i] == null) { continue; }
+                var src = UdonSourceName(uds[i]);
+                if (src == null) { continue; }
+                if (go.GetComponent(src) != null) { return uds[i]; }
+            }
+            return null;
+        }
+
+        /// <summary>程序名：优先 programSource.name，回退 UdonBehaviour.programSourceFile.name。</summary>
+        private static string UdonSourceName(UdonBehaviour ud)
+        {
+            object ps = Fld(ud, "programSource");
+            if (ps is UnityEngine.Object o1) { return o1.name; }
+            object psf = Fld(ud, "programSourceFile");
+            if (psf is UnityEngine.Object o2) { return o2.name; }
+            return null;
         }
 
         private static string Tf(string name)
@@ -250,7 +343,32 @@ namespace SaccFlightAI.Diagnostics
             sb.Append(" AoA=").Append(Num("AngleOfAttack").ToString("0.0"));
             sb.Append(" vGs=").Append(Num("VertGs").ToString("0.0"));
             sb.Append(" EngOut=").Append(Num("EngineOutput").ToString("0.00"));
-            sb.Append(" engOn=").Append(Bool("EngineOn") ? "1" : "0");
+            sb.Append(" engOn=").Append(Bool("_EngineOn") ? "1" : "0");   // ★ EngineOn 是属性，Udon 里只有 _EngineOn
+
+            // ---- 驾驶杆输出监控（竖直 = 俯仰 / 水平 = 滚转） ----
+            // 分层：cmd = 外部脚本写入的指令；raw = 进了气动的生效舵量（SAV L1380）。
+            // joStk=1 时 raw 逐字等于 cmd；joStk=0 时 raw 才是"真正在驾机的那双手"。
+            Vector3 rot = Vec("RotationInputs");
+            Vector3 joy = Vec("JoystickOverride");
+            float stkVertRaw = rot.x;                       // 归一：>0 = 低头
+            float stkHorzRaw = rot.z;                       // 归一：<0 = 右滚
+            float stkVertCmd = joy.x;
+            float stkHorzCmd = joy.z;
+            bool joyOwned = Num("JoystickOverridden") > 0f;
+            bool thrOwned = Num("ThrottleOverridden") > 0f;
+            sb.Append(" | STICK vert(raw/cmd)=").Append(stkVertRaw.ToString("0.00")).Append("/").Append(stkVertCmd.ToString("0.00"))
+              .Append(" horz(raw/cmd)=").Append(stkHorzRaw.ToString("0.00")).Append("/").Append(stkHorzCmd.ToString("0.00"))
+              .Append(" |v|=").Append(Mathf.Abs(stkVertRaw).ToString("0.00"))
+              .Append(" |h|=").Append(Mathf.Abs(stkHorzRaw).ToString("0.00"));
+            sb.Append(" joyOwn=").Append(joyOwned ? "1" : "0");
+            sb.Append(" joyCnt=").Append(Num("JoystickOverridden").ToString("0"));
+            // 俯仰真正的物理输入是 pitch = RotationInputs.x * PitchStrength（L1981），
+            // 舵量小不代表气动力矩小，所以把这条乘积也摆出来。
+            sb.Append(" pitchTorque=").Append((stkVertRaw * Num("PitchStrength")).ToString("0.00"));
+            sb.Append(" thr=").Append(Num("ThrottleInput").ToString("0.000"));
+            sb.Append(" thrOwn=").Append(thrOwned ? "1" : "0");
+            sb.Append(" thrCnt=").Append(Num("ThrottleOverridden").ToString("0"));
+            sb.Append(" thrOv=").Append(Num("ThrottleOverride").ToString("0.000"));
 
             // ---- 力与推力：LiftAcc/ThrustAcc 就是施加到刚体上的加速度 ----
             sb.Append(" | LiftAcc=").Append(V3(Vec("LiftAcc")));
@@ -338,6 +456,14 @@ namespace SaccFlightAI.Diagnostics
             sb.Append(" VLM_after=").Append(Str(vlmAfter));
             if (!Equals(vlBefore, vlAfter) || !Equals(vlmBefore, vlmAfter)) { _geEngaged++; }
 
+            // ---- 数据源自证 ----
+            // 曾经整篇 AirSpeed/EngineOutput/AllGs 全是 0，而同一行 rb.velocity=182.5 ——
+            // 那是因为读的是 C# 代理字段。真实飞行中 AirSpeed 必然非零，
+            // 机身速度大于 5 m/s 却没有空速，就是"读错源"的哨兵。
+            if (Num("AirSpeed") <= 0f && _rb.velocity.magnitude > 5f) { _deadReads++; }
+            sb.Append(" | src savUd=").Append(_savUdon != null ? "ok" : "NULL")
+              .Append(" deadReads=").Append(_deadReads);
+
             sb.Append(" | hits=").Append(_sentinelHits);
             sb.Append(" GEengaged=").Append(_geEngaged);
             sb.Append(" n=").Append(_samples);
@@ -382,21 +508,64 @@ namespace SaccFlightAI.Diagnostics
             return null;
         }
 
+        /// <summary>
+        /// 读 Udon 运行时的变量。**这才是载具状态的真相**；读不到时才退回代理字段，
+        /// 而退回来的值可能是编辑期残留（表现为整片 0），所以调用方要留意 source 自证行。
+        ///
+        /// ⚠️ 名字必须是 Udon **变量**名。`public bool EngineOn { get; set; }` 这种属性
+        /// 在 Udon 里没有符号（只有它的后备变量 `_EngineOn`）—— 实测踩过，且
+        /// `GetProgramVariable` 会**自己往控制台刷一条巨长的"可用符号"错误**。
+        /// 本版 SDK 既没有 `HasProgramVariable`（编译不过），所以改成：
+        /// 首次失败记下名字并在本卷内永久跳过，同时只警告一次，绝不逐帧刷屏。
+        /// </summary>
+        private static object Get(string name)
+        {
+            if (_savUdon == null || name == null) { return null; }
+
+            string[] old = _badVars ?? new string[0];
+            for (int i = 0; i < old.Length; i++)
+            {
+                if (old[i] == name) { return null; }        // 已知没有：跳过，避免刷错误
+            }
+
+            try
+            {
+                object v = _savUdon.GetProgramVariable(name);
+                if (v != null) { return v; }
+                // 返回 null 也可能是真有这么个变量、值就是 null，这里保守地不记为坏名。
+                return null;
+            }
+            catch (Exception e)
+            {
+                string[] grown = new string[old.Length + 1];
+                for (int i = 0; i < old.Length; i++) { grown[i] = old[i]; }
+                grown[old.Length] = name;
+                _badVars = grown;
+                Debug.LogWarning(Prefix + " Udon 里没有变量 '" + name + "'（不是变量名而是属性名？）"
+                    + " —— 已加入跳过名单，本卷不再重试。 " + e.GetType().Name);
+                return null;
+            }
+        }
+
         private static float Num(string name)
         {
-            object v = Fld(_sav, name);
-            return v == null ? -999f : Convert.ToSingle(v);
+            object v = Get(name);
+            if (v == null) { v = Fld(_sav, name); }        // 退路：代理字段
+            if (v == null) { return -999f; }
+            try { return Convert.ToSingle(v); } catch { return -999f; }
         }
 
         private static Vector3 Vec(string name)
         {
-            object v = Fld(_sav, name);
+            object v = Get(name);
+            if (v == null) { v = Fld(_sav, name); }
             return v is Vector3 ? (Vector3)v : Vector3.zero;
         }
 
         private static bool Bool(string name)
         {
-            object v = Fld(_sav, name);
+            object v = Get(name);
+            if (v == null) { v = Fld(_sav, name); }
             return v != null && Convert.ToBoolean(v);
         }
 

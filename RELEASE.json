@@ -1,0 +1,20 @@
+{
+  "version": "0.4.0",
+  "date": "2026-12-02",
+  "target": "SaccFlightAndVehicles 1.8.1 / Unity 2022.3.22f1 / VRChat SDK Worlds (UdonSharp)",
+  "summary": "Upgraded DFUNC_WaypointNav to unified 3D L1 vector guidance and Bank-To-Turn (BTT) normal-G/rate cascade control with vehicle aerodynamic auto-adaptation, Fly-By/Fly-Over corner handling, Anti-Orbit re-attack, CFIT protection, dive airbrake assist, LoopRoute, and Unmanned NPC catapult巡航模式.",
+  "highlights": [
+    "Unified 3D vector guidance + BTT normal-G/angular-rate cascade eliminating XZ/Y decoupling and _q fighting steady turn rate.",
+    "Fixed roll-rate damping sign (- _p * _effRollRateDamp) matching SaccAirVehicle positive-left / negative-right convention.",
+    "Runtime aerodynamic auto-adaptation (AutoAdaptVehicleGains) reading SaccAirVehicle Pitch/Roll/Yaw/Throttle strengths, PitchMoment, MaxAngleOfAttackPitch, MaxGs, and SeaLevel.",
+    "FlightStyle switch: AgileFighter3D (0, supports >90 deg / high-altitude Split-S & CFIT protection) and SmoothTransport (1, upright bank and MinTransportG limits).",
+    "Adaptive 3D capture volume, Fly-By turn lead (ComputeTurnLead), strict Fly-Over + deadzone Anti-Orbit re-attack, LoopRoute wrap-around.",
+    "Energy management: PI + gravity climb feedforward (g * sin(gamma)) and reversible dive ExtraDrag airbrake assist.",
+    "Dual mode (UnmannedNPCMode): Player Cockpit AP vs pilotless catapult air-launch with KeepAwake, input locks, GearControl retraction, and auto-relaunch on ReAppear/RespawnButton."
+  ],
+  "verification": {
+    "editorChecks": "validation/waypoint-editor-checks.txt (24 checks + final PASS)",
+    "flightChecks": "validation/waypoint-flight-checks.txt (Errors=0 across 175 arbitrary attitude snapshots, roll-damping sign test, lease/conflict checks, 5-leg 3D short route, 180 deg Split-S, low-altitude inverted recovery minAlt=209.6m, deadzone FlyOver re-attack, SmoothTransport, SpecifyMaxG=2G peak=1.78G, +5 deg / -2 deg SpecifyAoA, 20 m/s crosswind tracking, and Unmanned NPC catapult/LoopRoute/ReAppear respawn)",
+    "packageExport": "SaccFlightAI-AP-v0.4.0.unitypackage (validation/runtime-compile-export.txt: PASS)"
+  }
+}

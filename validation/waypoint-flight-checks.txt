@@ -1,0 +1,163 @@
+Actual Sacc physics + compiled Udon WaypointNav v0.4.0. Editor/ClientSim only.
+PASS navigation engages
+PASS per-point function enabled on target acquisition
+Compiled Udon snapshot matrix; injected state, not flight proof.
+PASS 175 arbitrary attitude Udon snapshots finite and bounded
+PASS roll damping opposes right roll (_p < 0 => +z)
+PASS specified G blocks further positive-G pull
+PASS negative AoA target commands push from positive AoA
+PASS geometric AoA restores nonzero zero-lift offset
+PASS release after matrix
+PASS competing controller preserves other lease and command
+PASS release on SFEXT_O_PilotExit
+PASS release on SFEXT_O_LoseOwnership
+PASS release on SFEXT_G_RespawnButton
+PASS release on _onDisable
+PASS finite commands phase 0.0
+phase=0.0 t=0.8 idx=0 pos=(0.00, 1003.58, 124.42) spd=161.8 G=0.87 AoA=0.3 reatk=False input=(0.02, 0.00, 0.00)
+PASS finite commands phase 0.0
+phase=0.0 t=5.8 idx=0 pos=(0.00, 1002.55, 941.26) spd=158.1 G=0.96 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 0.0
+phase=0.0 t=11.0 idx=1 pos=(188.17, 1044.86, 1721.09) spd=160.1 G=3.51 AoA=2.1 reatk=False input=(-0.10, 0.01, 0.05)
+PASS finite commands phase 0.0
+phase=0.0 t=16.0 idx=2 pos=(782.90, 1277.49, 2208.71) spd=159.2 G=3.73 AoA=2.5 reatk=False input=(-0.28, -0.02, 0.01)
+PASS finite commands phase 0.0
+phase=0.0 t=21.1 idx=2 pos=(1501.11, 1261.56, 2105.57) spd=161.0 G=3.18 AoA=1.8 reatk=False input=(-0.08, 0.02, 0.11)
+PASS finite commands phase 0.0
+phase=0.0 t=26.1 idx=3 pos=(1914.34, 1152.93, 1433.40) spd=158.0 G=4.84 AoA=3.2 reatk=False input=(-0.26, 0.06, 0.01)
+PASS finite commands phase 0.0
+phase=0.0 t=31.1 idx=3 pos=(1552.16, 1231.68, 780.52) spd=162.3 G=1.91 AoA=0.9 reatk=False input=(-0.02, -0.08, 0.15)
+PASS finite commands phase 0.0
+phase=0.0 t=36.2 idx=4 pos=(895.76, 1433.44, 370.50) spd=158.3 G=4.54 AoA=3.0 reatk=False input=(-0.28, 0.05, 0.02)
+PASS finite commands phase 0.0
+phase=0.0 t=41.2 idx=4 pos=(192.65, 1326.44, 670.56) spd=160.8 G=1.17 AoA=0.5 reatk=False input=(0.00, 0.05, -0.02)
+PASS traversed all 5 short-leg 3D waypoints (maxIdx=4)
+PASS released channels after final waypoint
+PASS survived short-leg 3D route
+PASS finite commands phase 1.0
+phase=1.0 t=0.1 idx=0 pos=(0.00, 1499.99, 10.99) spd=164.8 G=0.45 AoA=0.1 reatk=False input=(0.09, -0.01, 1.00)
+PASS finite commands phase 1.0
+phase=1.0 t=5.1 idx=0 pos=(50.33, 1149.75, 680.17) spd=163.8 G=5.36 AoA=3.2 reatk=False input=(-0.30, 0.00, 0.00)
+PASS finite commands phase 1.0
+phase=1.0 t=10.1 idx=0 pos=(112.39, 510.87, 313.23) spd=165.6 G=6.03 AoA=3.5 reatk=False input=(-0.28, 0.00, 0.00)
+PASS finite commands phase 1.0
+phase=1.0 t=15.2 idx=0 pos=(67.23, 834.88, -403.77) spd=168.4 G=0.28 AoA=-0.2 reatk=False input=(-0.10, -0.18, 1.00)
+PASS finite commands phase 1.0
+phase=1.0 t=20.2 idx=0 pos=(26.49, 1266.94, -1101.17) spd=164.4 G=1.10 AoA=0.4 reatk=False input=(-0.09, 0.15, -0.12)
+PASS finite commands phase 1.0
+phase=1.0 t=25.3 idx=0 pos=(17.44, 1377.75, -1922.55) spd=164.6 G=-0.46 AoA=-0.8 reatk=False input=(-0.09, 0.07, -0.23)
+PASS finite commands phase 1.0
+phase=1.0 t=30.3 idx=0 pos=(0.25, 1337.00, -2750.44) spd=164.9 G=0.61 AoA=0.1 reatk=False input=(0.00, 0.01, -0.21)
+PASS finite commands phase 1.0
+phase=1.0 t=35.3 idx=0 pos=(-1.97, 1222.98, -3573.89) spd=165.1 G=1.28 AoA=0.5 reatk=False input=(-0.02, 0.00, 0.00)
+PASS 180deg high reversal course
+PASS 180deg high reversal descent
+PASS finite commands phase 1.1
+phase=1.1 t=0.1 idx=0 pos=(-11985.78, 219.95, 12000.00) spd=160.0 G=0.17 AoA=-0.3 reatk=False input=(0.02, 0.01, -1.00)
+PASS finite commands phase 1.1
+phase=1.1 t=5.1 idx=0 pos=(-11179.55, 211.82, 12002.49) spd=160.1 G=1.09 AoA=0.5 reatk=False input=(-0.01, -0.01, 0.00)
+PASS finite commands phase 1.1
+phase=1.1 t=10.2 idx=0 pos=(-10375.86, 226.54, 12000.72) spd=160.0 G=0.92 AoA=0.4 reatk=False input=(0.00, 0.00, 0.00)
+PASS finite commands phase 1.1
+phase=1.1 t=15.2 idx=0 pos=(-9567.17, 233.32, 11998.94) spd=160.0 G=0.99 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 1.1
+phase=1.1 t=20.3 idx=0 pos=(-8760.24, 237.07, 11997.17) spd=160.0 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS low-altitude anti-CFIT protection (minAlt=209.6)
+PASS low-altitude inverted recovery & course
+PASS finite commands phase 2.0
+phase=2.0 t=0.1 idx=0 pos=(0.00, 999.98, 12.44) spd=160.0 G=0.65 AoA=0.1 reatk=True input=(-0.03, 0.20, -1.00)
+PASS finite commands phase 2.0
+phase=2.0 t=5.1 idx=0 pos=(350.05, 1031.36, 666.73) spd=159.8 G=5.25 AoA=3.4 reatk=False input=(-0.28, -0.04, -0.06)
+PASS finite commands phase 2.0
+phase=2.0 t=10.1 idx=0 pos=(968.23, 1297.10, 416.34) spd=160.3 G=5.53 AoA=3.6 reatk=False input=(-0.32, 0.04, 0.00)
+PASS finite commands phase 2.0
+phase=2.0 t=15.1 idx=0 pos=(584.67, 1342.46, -164.71) spd=159.7 G=4.64 AoA=2.9 reatk=False input=(-0.14, 0.02, 0.05)
+PASS finite commands phase 2.0
+phase=2.0 t=20.1 idx=0 pos=(-211.30, 1231.30, -91.12) spd=159.7 G=1.01 AoA=0.4 reatk=False input=(0.00, 0.00, 0.00)
+PASS deadzone FlyOver triggered anti-orbit reattack
+PASS anti-orbit reattack captured FlyOver target
+PASS finite commands phase 3.0
+phase=3.0 t=0.2 idx=0 pos=(0.00, 999.94, 24.85) spd=159.5 G=0.65 AoA=0.3 reatk=False input=(-0.06, 0.09, -1.00)
+PASS finite commands phase 3.0
+phase=3.0 t=5.2 idx=0 pos=(177.00, 1014.62, 794.96) spd=160.4 G=2.76 AoA=1.6 reatk=False input=(-0.13, 0.03, 0.00)
+PASS finite commands phase 3.0
+phase=3.0 t=10.3 idx=0 pos=(760.78, 1135.58, 1329.94) spd=160.4 G=1.03 AoA=0.4 reatk=False input=(0.00, 0.02, 0.00)
+PASS finite commands phase 3.0
+phase=3.0 t=15.3 idx=0 pos=(1461.81, 1233.31, 1705.18) spd=160.0 G=0.54 AoA=0.1 reatk=False input=(0.02, 0.02, 0.00)
+PASS finite commands phase 3.0
+phase=3.0 t=20.3 idx=0 pos=(2191.52, 1211.44, 2028.54) spd=159.9 G=0.43 AoA=0.0 reatk=False input=(0.02, 0.02, 0.00)
+PASS finite commands phase 3.0
+phase=3.0 t=25.3 idx=0 pos=(2924.18, 1043.47, 2301.74) spd=159.8 G=1.08 AoA=0.5 reatk=False input=(-0.07, 0.02, 0.00)
+PASS SmoothTransport limits bank (max=56.7)
+PASS SmoothTransport turns onto course
+PASS finite commands phase 3.1
+phase=3.1 t=0.1 idx=0 pos=(0.00, 999.99, 10.66) spd=159.9 G=1.53 AoA=0.1 reatk=False input=(0.10, 0.08, -1.00)
+PASS finite commands phase 3.1
+phase=3.1 t=5.1 idx=0 pos=(127.82, 902.29, 791.44) spd=160.0 G=1.53 AoA=0.8 reatk=False input=(-0.08, 0.04, 0.00)
+PASS finite commands phase 3.1
+phase=3.1 t=10.2 idx=0 pos=(573.43, 618.03, 1393.25) spd=159.9 G=1.55 AoA=0.8 reatk=False input=(-0.07, 0.03, 0.00)
+PASS finite commands phase 3.1
+phase=3.1 t=15.2 idx=0 pos=(1204.41, 283.14, 1764.12) spd=160.1 G=1.65 AoA=0.8 reatk=False input=(-0.05, 0.01, 0.00)
+PASS finite commands phase 3.1
+phase=3.1 t=20.3 idx=0 pos=(1891.49, 100.76, 2140.99) spd=160.1 G=1.67 AoA=0.9 reatk=False input=(-0.05, 0.00, 0.00)
+PASS SpecifyMaxG 2G caps sustained G (peak=1.78)
+PASS finite commands phase 3.2
+phase=3.2 t=0.1 idx=0 pos=(0.00, 999.99, 8.89) spd=160.0 G=1.03 AoA=0.1 reatk=False input=(-0.28, 0.00, 0.00)
+PASS finite commands phase 3.2
+phase=3.2 t=5.1 idx=0 pos=(0.00, 1319.81, 691.36) spd=160.9 G=5.39 AoA=3.4 reatk=False input=(-0.29, 0.00, 0.00)
+PASS finite commands phase 3.2
+phase=3.2 t=10.1 idx=0 pos=(-21.42, 2078.53, 577.23) spd=159.1 G=5.98 AoA=4.0 reatk=False input=(-0.35, -0.06, 0.00)
+PASS finite commands phase 3.2
+phase=3.2 t=15.1 idx=0 pos=(8.77, 2826.09, 676.96) spd=161.4 G=4.87 AoA=3.2 reatk=False input=(-0.47, -0.33, 1.00)
+PASS finite commands phase 3.2
+phase=3.2 t=20.1 idx=0 pos=(89.85, 3568.79, 617.51) spd=158.9 G=6.84 AoA=4.7 reatk=False input=(-0.40, -0.11, 0.00)
+PASS specified positive +5 AoA capture
+PASS finite commands phase 3.3
+phase=3.3 t=0.1 idx=0 pos=(0.00, 9999.98, 12.48) spd=160.8 G=2.07 AoA=0.2 reatk=False input=(-1.00, 0.00, 0.03)
+PASS finite commands phase 3.3
+phase=3.3 t=5.1 idx=0 pos=(0.24, 10019.84, 832.19) spd=157.2 G=-0.67 AoA=-1.3 reatk=False input=(0.13, 0.00, 0.00)
+PASS finite commands phase 3.3
+phase=3.3 t=10.2 idx=0 pos=(0.62, 9676.20, 1548.62) spd=159.5 G=-1.01 AoA=-1.6 reatk=False input=(0.13, 0.00, 0.00)
+PASS finite commands phase 3.3
+phase=3.3 t=15.2 idx=0 pos=(1.04, 9014.14, 1991.53) spd=160.7 G=-1.26 AoA=-1.9 reatk=False input=(0.13, 0.00, 0.00)
+PASS finite commands phase 3.3
+phase=3.3 t=20.2 idx=0 pos=(1.12, 8208.49, 2078.95) spd=165.5 G=-1.52 AoA=-2.0 reatk=False input=(0.12, 0.00, 0.00)
+PASS specified negative -2 AoA capture
+PASS finite commands phase 3.4
+phase=3.4 t=0.1 idx=0 pos=(0.06, 1000.47, 14.18) spd=159.5 G=0.29 AoA=0.1 reatk=False input=(-0.03, -0.50, 0.20)
+PASS finite commands phase 3.4
+phase=3.4 t=5.1 idx=0 pos=(4.55, 1003.33, 828.16) spd=156.9 G=0.96 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=10.1 idx=0 pos=(6.09, 1001.20, 1622.15) spd=158.8 G=1.01 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=15.2 idx=0 pos=(6.58, 999.81, 2419.16) spd=158.8 G=1.01 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=20.3 idx=0 pos=(6.48, 1000.23, 3228.76) spd=158.7 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=25.3 idx=0 pos=(6.39, 1000.91, 4027.83) spd=158.7 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=30.3 idx=0 pos=(6.25, 1001.32, 4825.02) spd=158.7 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=35.3 idx=0 pos=(6.11, 1001.58, 5623.96) spd=158.7 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS finite commands phase 3.4
+phase=3.4 t=40.3 idx=0 pos=(5.98, 1001.83, 6417.61) spd=158.7 G=1.00 AoA=0.4 reatk=False input=(-0.01, 0.00, 0.00)
+PASS 20 m/s crosswind leg tracking
+PASS crosswind airspeed control
+PASS crosswind altitude
+PASS Unmanned NPC catapult launches without pilot
+PASS Unmanned NPC acquires KeepAwake and StickLock
+PASS finite commands phase 4.0
+phase=4.0 t=0.1 idx=0 pos=(0.00, 49.97, 17.00) spd=169.9 G=0.58 AoA=0.2 reatk=False input=(-0.33, 0.00, 0.00)
+PASS finite commands phase 4.0
+phase=4.0 t=5.1 idx=0 pos=(-68.00, 332.24, 740.39) spd=163.8 G=1.83 AoA=0.8 reatk=False input=(-0.03, -0.22, 0.94)
+PASS finite commands phase 4.0
+phase=4.0 t=10.1 idx=1 pos=(73.04, 771.94, 1380.76) spd=158.1 G=4.69 AoA=3.1 reatk=False input=(-0.29, -0.02, 0.02)
+PASS Unmanned NPC LoopRoute wraps back to WP0
+PASS Unmanned NPC ignores player joystick grab
+PASS ReAppear resets nav before delayed relaunch
+PASS finite commands phase 4.1
+phase=4.1 t=0.7 idx=0 pos=(814.58, 866.11, 1539.97) spd=169.2 G=0.52 AoA=0.3 reatk=False input=(-0.36, 0.05, 0.05)
+PASS Unmanned NPC auto-relaunches after respawn
+PASS clean release of all leases
+PASS aircraft survives full 3D flight suite
+Errors=0

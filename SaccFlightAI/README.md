@@ -2,7 +2,9 @@
 
 给 **SaccFlightAndVehicles 1.8.1**（VRChat 载具框架）用的自动驾驶扩展。
 
-**当前版本：`0.1.0`**（2026-10-11）
+**当前版本：`0.4.0`**（2026-12-02）
+
+本版全面重构 `DFUNC_WaypointNav`：引入全三维 L1 向量制导、倾侧转弯（BTT）法向过载/角速率串级控制、通用固定翼气动自适应、Fly-By 提前切弯与 Fly-Over 死区重进近、循环航线（`LoopRoute`）、陡降空气阻力控速，以及玩家座舱 AP / 无人 NPC 弹射自主巡航双模式。详细用法见 [WAYPOINT_NAV.md](WAYPOINT_NAV.md)。下面保留原高度保持模块的历史说明。
 
 > 本目录是 Unity 项目里 `Assets/SaccFlightAI/` 的**镜像**。
 > 改完这里的文件，把它整个复制回项目的 `Assets/` 下即可。

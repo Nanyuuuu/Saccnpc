@@ -1,0 +1,25 @@
+WaypointNav v0.4.0 — editor geometry / configuration checks
+PASS swept high-speed crossing
+PASS crossing accepts gate height inside 50m
+PASS crossing rejects wrong altitude
+PASS crossing rejects excessive cross-track
+PASS vertical-only target requires altitude
+PASS steep leg 3D sphere capture
+PASS 3D slant lookahead interpolates altitude smoothly
+PASS turn lead scales with corner angle
+PASS 2G bank conversion
+PASS switches and FlyOver default off
+PASS bank at heading 0
+PASS bank at heading 45
+PASS bank at heading 90
+PASS bank at heading 135
+PASS bank at heading 180
+PASS bank at heading 225
+PASS bank at heading 270
+PASS bank at heading 315
+PASS legacy initial and sequence migrated
+PASS repeated marker supports separate per-visit settings
+PASS migration retains G values with switch off
+PASS initial and per-point function states retained
+PASS migration idempotent and original marker unchanged
+PASS
